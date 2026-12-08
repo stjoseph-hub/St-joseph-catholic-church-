@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { MessageCircle, Shield } from 'lucide-react';
+import { MessageCircle } from 'lucide-react';
 import { useParish } from '../context/ParishContext.tsx';
 
 export function SiteFooter() {
@@ -188,14 +188,6 @@ export function SiteFooter() {
             </Link>
             <Link to="/contact" className="hover:text-white transition-colors">
               Parish Contact
-            </Link>
-            <Link
-              to="/admin"
-              className="inline-flex items-center gap-1.5 hover:text-white transition-colors"
-              aria-label="Parish Admin Dashboard"
-            >
-              <Shield className="w-3.5 h-3.5" />
-              <span>Admin</span>
             </Link>
           </div>
         </div>

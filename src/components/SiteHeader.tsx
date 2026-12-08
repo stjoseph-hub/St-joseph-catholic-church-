@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { Link, NavLink } from 'react-router-dom';
-import { Menu, Shield, X } from 'lucide-react';
+import { Menu, X } from 'lucide-react';
 import { useParish } from '../context/ParishContext.tsx';
 
 const NAV_ITEMS = [
@@ -77,22 +77,13 @@ export function SiteHeader() {
           ))}
         </nav>
 
-        {/* Zone 3: Primary Action + Discreet Admin Shield + Mobile Toggle */}
+        {/* Zone 3: Primary Action + Mobile Toggle */}
         <div className="flex items-center gap-2.5 shrink-0">
           <Link
             to="/support"
             className="hidden sm:inline-flex items-center justify-center px-4 py-2 text-xs font-bold tracking-wide text-white bg-[#174C35] hover:bg-[#23643F] rounded transition-colors whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#D87535]"
           >
             Support Our Parish
-          </Link>
-
-          <Link
-            to="/admin"
-            title="Parish Admin Dashboard"
-            aria-label="Parish Admin Dashboard"
-            className="inline-flex items-center justify-center w-9 h-9 rounded text-[#795238] hover:text-[#174C35] hover:bg-[#FAF8F3] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#174C35]"
-          >
-            <Shield className="w-4 h-4" />
           </Link>
 
           <button
