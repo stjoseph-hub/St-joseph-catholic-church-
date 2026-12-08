@@ -1,0 +1,6 @@
+{
+  "name": "St. Joseph Guardian of the Redeemer Catholic Church",
+  "description": "Digital home of St. Joseph Guardian of the Redeemer Catholic Church — Mass schedules, sacraments, parish ministries, events, prayer requests, and community support.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
