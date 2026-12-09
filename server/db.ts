@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import type {
   ParishAnnouncement,
@@ -34,7 +35,11 @@ export interface ParishDatabase {
   adminAuth: AdminAuthRecord | null;
 }
 
-const DATA_DIR = path.resolve(process.cwd(), 'data');
+export const IS_SERVERLESS = Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+const BUNDLED_STORE_PATH = path.resolve(process.cwd(), 'data', 'parish-store.json');
+const DATA_DIR = IS_SERVERLESS
+  ? path.join(os.tmpdir(), 'parish-data')
+  : path.resolve(process.cwd(), 'data');
 const STORE_PATH = path.join(DATA_DIR, 'parish-store.json');
 
 function createInitialDb(): ParishDatabase {
@@ -56,14 +61,20 @@ function ensureDataDir(): void {
 }
 
 export function readDb(): ParishDatabase {
-  ensureDataDir();
-  if (!fs.existsSync(STORE_PATH)) {
+  const sourcePath = fs.existsSync(STORE_PATH)
+    ? STORE_PATH
+    : fs.existsSync(BUNDLED_STORE_PATH)
+      ? BUNDLED_STORE_PATH
+      : null;
+
+  if (!sourcePath) {
     const initial = createInitialDb();
     writeDb(initial);
     return initial;
   }
+
   try {
-    const raw = fs.readFileSync(STORE_PATH, 'utf8');
+    const raw = fs.readFileSync(sourcePath, 'utf8');
     const parsed = JSON.parse(raw) as Partial<ParishDatabase>;
     return {
       content: parsed.content ?? structuredClone(DEFAULT_PARISH_CONTENT),
@@ -81,16 +92,20 @@ export function readDb(): ParishDatabase {
       adminAuth: parsed.adminAuth ?? null,
     };
   } catch (err) {
-    console.error('Failed to read parish store, restoring defaults:', err);
+    console.warn('Failed to read parish store, restoring defaults:', err);
     return createInitialDb();
   }
 }
 
 export function writeDb(db: ParishDatabase): void {
-  ensureDataDir();
-  const tempPath = `${STORE_PATH}.${crypto.randomUUID()}.tmp`;
-  fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), 'utf8');
-  fs.renameSync(tempPath, STORE_PATH);
+  try {
+    ensureDataDir();
+    const tempPath = `${STORE_PATH}.${crypto.randomUUID()}.tmp`;
+    fs.writeFileSync(tempPath, JSON.stringify(db, null, 2), 'utf8');
+    fs.renameSync(tempPath, STORE_PATH);
+  } catch (err) {
+    console.warn('Local store write skipped:', err instanceof Error ? err.message : err);
+  }
 }
 
 export interface SupabaseOpResult {
@@ -549,3 +564,86 @@ export function verifyPlaintextConstantTime(input: string, expected: string): bo
   const hashB = crypto.createHash('sha256').update(expected).digest();
   return crypto.timingSafeEqual(hashA, hashB);
 }
+
+let cachedFallbackSecret: string | null = null;
+
+export function getSessionSecret(): string {
+  const explicit = cleanEnvSecret(process.env.SESSION_SECRET);
+  if (explicit) return explicit;
+  const adminKey = getSupabaseAdminKey();
+  if (adminKey) {
+    return crypto.createHash('sha256').update(`${adminKey}:parish-admin-session`).digest('hex');
+  }
+  if (!cachedFallbackSecret) {
+    cachedFallbackSecret = crypto.randomBytes(32).toString('hex');
+  }
+  return cachedFallbackSecret;
+}
+
+export async function getAdminAuth(db: ParishDatabase): Promise<AdminAuthRecord | null> {
+  if (isSupabaseAdminConfigured()) {
+    const rows = await fetchFromSupabase<{
+      id: string;
+      salt: string;
+      password_hash: string;
+      claimed_at: string;
+    }>('parish_admin_auth', 'id=eq.default&limit=1', { useAdmin: true });
+    if (rows && rows[0]?.salt && rows[0]?.password_hash) {
+      return {
+        salt: rows[0].salt,
+        passwordHash: rows[0].password_hash,
+        claimedAt: rows[0].claimed_at || new Date().toISOString(),
+      };
+    }
+  }
+  return db.adminAuth;
+}
+
+export async function saveAdminAuth(db: ParishDatabase, record: AdminAuthRecord): Promise<void> {
+  db.adminAuth = record;
+  writeDb(db);
+  if (isSupabaseAdminConfigured()) {
+    await syncToSupabase('parish_admin_auth', {
+      id: 'default',
+      salt: record.salt,
+      password_hash: record.passwordHash,
+      claimed_at: record.claimedAt,
+    });
+  }
+}
+
+export async function saveMediaToSupabase(
+  id: string,
+  mimeType: string,
+  dataBase64: string
+): Promise<boolean> {
+  if (!isSupabaseAdminConfigured()) return false;
+  const res = await syncToSupabase('parish_media', {
+    id,
+    mime_type: mimeType,
+    data_base64: dataBase64,
+    created_at: new Date().toISOString(),
+  });
+  return res.ok;
+}
+
+export async function readMediaFromSupabase(
+  id: string
+): Promise<{ mimeType: string; buffer: Buffer } | null> {
+  if (!isSupabaseConfigured()) return null;
+  const rows = await fetchFromSupabase<{
+    id: string;
+    mime_type: string;
+    data_base64: string;
+  }>('parish_media', `id=eq.${encodeURIComponent(id)}&limit=1`);
+  if (!rows || !rows[0]?.data_base64 || !rows[0]?.mime_type) return null;
+  try {
+    return {
+      mimeType: rows[0].mime_type,
+      buffer: Buffer.from(rows[0].data_base64, 'base64'),
+    };
+  } catch {
+    return null;
+  }
+}
+

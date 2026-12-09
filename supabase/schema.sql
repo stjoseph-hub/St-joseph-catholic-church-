@@ -99,3 +99,29 @@ grant usage on schema public to anon, authenticated, service_role;
 grant select on public.parish_settings, public.parish_events, public.parish_announcements, public.parish_ministries to anon, authenticated;
 grant insert on public.prayer_requests, public.parish_enquiries to anon, authenticated;
 grant all on public.parish_settings, public.parish_events, public.parish_announcements, public.parish_ministries, public.prayer_requests, public.parish_enquiries to service_role;
+
+-- Private admin credential hash store (service_role only, never readable by anon/public)
+create table if not exists public.parish_admin_auth (
+  id text primary key default 'default',
+  salt text not null,
+  password_hash text not null,
+  claimed_at timestamptz not null default now()
+);
+
+alter table public.parish_admin_auth enable row level security;
+grant all on public.parish_admin_auth to service_role;
+
+-- Uploaded parish media storage (for serverless hosts without persistent local disk)
+create table if not exists public.parish_media (
+  id text primary key,
+  mime_type text not null,
+  data_base64 text not null,
+  created_at timestamptz not null default now()
+);
+
+alter table public.parish_media enable row level security;
+drop policy if exists "Public read parish media" on public.parish_media;
+create policy "Public read parish media" on public.parish_media for select using (true);
+grant select on public.parish_media to anon, authenticated;
+grant all on public.parish_media to service_role;
+
